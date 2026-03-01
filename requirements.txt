@@ -1,1 +1,1 @@
-path/to/new_requirements.txt
+path/to/src/scraper.py
