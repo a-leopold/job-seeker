@@ -1,0 +1,13 @@
+# Job title keywords - one per line
+# The scraper will match jobs if ANY of these keywords appear in the title
+
+Data Analyst
+Business Analyst
+Data Scientist
+Scientist
+Data
+Geospatial
+GIS
+Spatial
+Analyst
+Business Intelligence

@@ -1,0 +1,15 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(ls:*)",
+      "Bash(find:*)",
+      "Bash(python job_scraper.py:*)",
+      "Bash(python debug_ashby.py:*)",
+      "Bash(python -m json.tool:*)",
+      "Bash(chmod:*)",
+      "WebFetch(domain:jobs.bendingspoons.com)",
+      "Bash(python test_bendingspoons.py:*)",
+      "Bash(python:*)"
+    ]
+  }
+}

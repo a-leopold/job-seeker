@@ -1,1 +1,18 @@
 .aider*
+.venv/
+__pycache__/
+*.pyc
+output/
+jobs_*.json
+debug_*.py
+debug_*.html
+
+# Docker
+.dockerignore
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+.DS_Store
