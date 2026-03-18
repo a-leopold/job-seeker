@@ -9,7 +9,11 @@
       "Bash(chmod:*)",
       "WebFetch(domain:jobs.bendingspoons.com)",
       "Bash(python test_bendingspoons.py:*)",
-      "Bash(python:*)"
+      "Bash(python:*)",
+      "WebFetch(domain:jobs.ashbyhq.com)",
+      "WebFetch(domain:jobs.lever.co)",
+      "WebFetch(domain:www.outsideinc.com)",
+      "WebFetch(domain:www.avenza.com)"
     ]
   }
 }
