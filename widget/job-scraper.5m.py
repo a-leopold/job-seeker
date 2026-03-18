@@ -53,7 +53,7 @@ def main():
         print("💼 No Jobs")
         print("---")
         print("No job data found")
-        print("Run the scraper first | bash=/bin/bash param1=-c param2='cd ~/Documents/GitHub/job-seeker && python job_scraper.py' terminal=true")
+        print("Run the scraper first | bash=/Users/arinleopold/Documents/GitHub/job-seeker/run_scraper.sh terminal=true")
         return
 
     try:
@@ -121,7 +121,7 @@ def main():
         print("📁 Open Output Folder | bash=/usr/bin/open param1=/Users/arinleopold/Documents/GitHub/job-seeker/output terminal=false")
         print("⚙️ Edit Keywords | bash=/usr/bin/open param1=-e param2=/Users/arinleopold/Documents/GitHub/job-seeker/keywords.txt terminal=false")
         print("🌐 Edit Websites | bash=/usr/bin/open param1=-e param2=/Users/arinleopold/Documents/GitHub/job-seeker/scraped_websites.txt terminal=false")
-        print("▶️ Run Scraper Now | bash=/bin/bash param1=-c param2='cd ~/Documents/GitHub/job-seeker && python job_scraper.py' terminal=true refresh=true")
+        print("▶️ Run Scraper Now | bash=/Users/arinleopold/Documents/GitHub/job-seeker/run_scraper.sh terminal=true refresh=true")
 
     except json.JSONDecodeError as e:
         print("💼 Error")
