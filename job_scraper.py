@@ -600,6 +600,16 @@ class JobScraperManager:
             json.dump(output_data, f, indent=2)
 
         print(f"\nResults saved to: {output_file}")
+
+        # Delete files older than 7 days
+        cutoff = datetime.now().timestamp() - 7 * 24 * 60 * 60
+        for f in os.listdir(output_dir):
+            if f.startswith('jobs_') and f.endswith('.json'):
+                path = os.path.join(output_dir, f)
+                if os.path.getmtime(path) < cutoff:
+                    os.remove(path)
+                    print(f"Deleted old file: {f}")
+
         return output_file
 
 
