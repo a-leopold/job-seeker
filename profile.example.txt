@@ -1,0 +1,16 @@
+# Optional. Copy to profile.txt to rank jobs by fit, from 0 to 100.
+# profile.txt is ignored by git, so your details stay on your computer.
+#
+#   title WEIGHT TERM   the best matching title term counts, up to 50 points.
+#                       Negative weights subtract.
+#   skill WEIGHT TERM   every skill found in the posting adds up, to 50 points.
+#
+# Terms match whole words; term* matches longer words.
+
+title 50 Data Scientist
+title 30 Data Analyst
+title -20 Junior
+
+skill 8 Python
+skill 6 SQL
+skill 5 Tableau

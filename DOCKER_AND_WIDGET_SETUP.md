@@ -1,7 +1,7 @@
 # Run it in Docker
 
 Docker is optional. It is useful on a machine that is always on. On a laptop,
-`./run_scraper.sh` with [cron](SCHEDULING.md) is simpler.
+`./run_scraper.sh` with a [schedule](SCHEDULING.md) is simpler.
 
 ```bash
 TZ=America/Denver docker compose up -d --build
@@ -23,3 +23,6 @@ To change the schedule, edit `CRON_SCHEDULE` in `docker-compose.yml` and run
 
 If an edited text file does not seem to take effect, run `docker compose restart`.
 Some editors replace the file, which breaks the link to the container.
+
+To rank jobs in Docker, create `profile.txt` and add this line under `volumes` in
+`docker-compose.yml`: `- ./profile.txt:/app/profile.txt:ro`

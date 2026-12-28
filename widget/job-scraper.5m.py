@@ -39,7 +39,8 @@ def is_new(job):
 
 
 def print_job(job):
-    print(f"-- {clean(job.get('title', 'Unknown title'))} | href={job.get('url', '')}")
+    score = f"{job['score']}  " if "score" in job else ""
+    print(f"-- {score}{clean(job.get('title', 'Unknown title'))} | href={job.get('url', '')}")
     details = [job.get("location"), job.get("salary"), job.get("posted_date")]
     print(f"-- {clean(', '.join(str(d) for d in details if d), 90)} | size=11 {GRAY}")
 
@@ -67,9 +68,14 @@ def print_results(data):
             print(f"-- {clean(source['company'])}: {source['status']} | href={source['url']}")
     print("---")
 
+    def with_company(group):
+        return [{**job, "title": f"{job.get('company')}: {job.get('title')}"} for job in group]
+
+    if any("score" in job for job in jobs):
+        print_menu("Best Fit", with_company(jobs[:MAX_PER_MENU]))
     if new:
-        print_menu("New", [{**job, "title": f"{job.get('company')}: {job.get('title')}"} for job in new])
-        print("---")
+        print_menu("New", with_company(new))
+    print("---")
 
     by_company = {}
     for job in jobs:

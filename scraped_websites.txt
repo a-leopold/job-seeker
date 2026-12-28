@@ -1,5 +1,5 @@
 # Websites to check, one per line:  URL   or   Company Name | URL
-# Greenhouse, Lever, Ashby and Workday links work best. Other careers pages are
+# Greenhouse, Lever, Ashby, Workday and iCIMS links work best. Other careers pages are
 # searched for a link to one of those, then for job links.
 # Run ./run_scraper.sh --check to test this list.
 
@@ -30,6 +30,8 @@ Mapbox | https://jobs.ashbyhq.com/mapbox
 Nearmap | https://boards.greenhouse.io/nearmap
 
 # Surveying and geospatial services
+NV5 | https://careers-nv5.icims.com/jobs/search
+Dewberry | https://careers-dewberry.icims.com/jobs/search
 Woolpert | https://boards.greenhouse.io/woolpert
 Fugro | https://fugro.wd3.myworkdayjobs.com/Careers
 
@@ -50,7 +52,5 @@ Trimble | https://trimble.wd1.myworkdayjobs.com/TrimbleCareers
 #Garmin | https://careers.garmin.com/jobs
 # Avenza's careers page now redirects to Blue Marble Geographics
 #Avenza | https://www.avenza.com/about/careers/
-# NV5 uses iCIMS, which is not supported yet
-#NV5 | https://careers-nv5.icims.com/jobs/search
 #https://www.climate.com/careers
 #https://sphere.com/careers

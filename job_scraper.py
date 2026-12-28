@@ -1,6 +1,7 @@
 """Collect job postings from company job boards and keep the ones that match your keywords.
 
-Edit scraped_websites.txt, keywords.txt and (optionally) locations.txt, then run:
+Edit scraped_websites.txt and keywords.txt, and optionally locations.txt and
+profile.txt (see profile.example.txt), then run:
 
     python job_scraper.py            scrape, save to output/, print the matches
     python job_scraper.py --new      same, but print only jobs not seen before
@@ -29,11 +30,14 @@ ROOT = Path(__file__).resolve().parent
 URLS_FILE = ROOT / "scraped_websites.txt"
 KEYWORDS_FILE = ROOT / "keywords.txt"
 LOCATIONS_FILE = ROOT / "locations.txt"
+PROFILE_FILE = ROOT / "profile.txt"
 OUTPUT_DIR = ROOT / "output"
 
 TIMEOUT = 30
 RESULT_FILES_TO_KEEP = 30
 WORKDAY_PAGE_SIZE = 20  # Workday rejects anything larger
+ICIMS_MAX_PAGES = 30
+DETAIL_WORKERS = 4  # job pages fetched at once from one website
 WORKDAY_MAX_PAGES = 5  # per keyword; results come back most relevant first
 USER_AGENT = (
     "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 "
@@ -60,9 +64,14 @@ def load_sites(path: Path) -> list[tuple[str | None, str]]:
 
 
 class Keywords:
-    """Whole-word matching. '-term' excludes, 'term*' matches a prefix."""
+    """Whole-word matching. '-term' excludes, 'term*' matches a prefix.
+
+    The line '!clearance' drops jobs that require a security clearance.
+    """
 
     def __init__(self, lines: list[str]):
+        self.no_clearance = "!clearance" in (line.lower() for line in lines)
+        lines = [line for line in lines if not line.startswith("!")]
         self.include = [line for line in lines if not line.startswith("-")]
         self.exclude = [line[1:].strip() for line in lines if line.startswith("-")]
         self._include = [self._compile(term) for term in self.include]
@@ -277,12 +286,92 @@ def scrape_workday(session, url, company, keywords) -> list[dict]:
     return list(jobs.values())
 
 
+def workday_details(session, job_url) -> dict:
+    host = urlparse(job_url).netloc
+    site, path = urlparse(job_url).path.strip("/").split("/", 1)
+    api = f"https://{host}/wday/cxs/{host.split('.')[0]}/{site}/{path}"
+    info = get(session, api).json()["jobPostingInfo"]
+    places = [info.get("location"), *(info.get("additionalLocations") or [])]
+    return {
+        "description": plain_text(info.get("jobDescription")),
+        "location": "; ".join(place for place in places if place),
+        "posted_date": info.get("startDate"),
+    }
+
+
+def page_details(session, job_url) -> dict:
+    """Read the schema.org data most job pages carry, or else the page text."""
+    page = f"{job_url}?in_iframe=1" if detect_platform(job_url) == "icims" else job_url
+    soup = BeautifulSoup(get(session, page).content, "html.parser")
+    for script in soup.find_all("script", type="application/ld+json"):
+        try:
+            data = json.loads(script.string or "", strict=False)
+        except ValueError:
+            continue
+        for item in data if isinstance(data, list) else [data]:
+            if isinstance(item, dict) and item.get("@type") == "JobPosting":
+                return {"description": plain_text(item.get("description")),
+                        "posted_date": (item.get("datePosted") or "")[:10]}
+    for tag in soup(["script", "style", "nav", "header", "footer"]):
+        tag.decompose()
+    return {"description": " ".join((soup.find("main") or soup).get_text(" ").split())}
+
+
+def add_details(session, jobs: list[dict], cache: dict[str, dict]) -> int:
+    """Fill in descriptions the listing left out. Returns how many failed."""
+
+    def fetch(job) -> bool:
+        url = job["url"]
+        if url not in cache:
+            read = workday_details if job["platform"] == "Workday" else page_details
+            try:
+                cache[url] = read(session, url)
+            except Exception:  # keep the job; it just lacks a description
+                return False
+        job.update({key: value for key, value in cache[url].items() if value})
+        return True
+
+    missing = [job for job in jobs if not job["description"]]
+    with ThreadPoolExecutor(DETAIL_WORKERS) as pool:
+        fetched = list(pool.map(fetch, missing))
+    # Busy sites refuse some parallel requests, so retry those one at a time.
+    return [fetch(job) for job, done in zip(missing, fetched) if not done].count(False)
+
+
+def scrape_icims(session, url, company, keywords) -> list[dict]:
+    host = urlparse(url).netloc
+    company = company or display_name(re.sub(r"^(careers|jobs)-", "", host.split(".")[0]))
+    jobs = {}
+    for page in range(ICIMS_MAX_PAGES):
+        listing = get(session, f"https://{host}/jobs/search?ss=1&in_iframe=1&pr={page}")
+        soup = BeautifulSoup(listing.content, "html.parser")
+        for label in soup.select(".sr-only, .field-label"):
+            label.decompose()
+        found = {}
+        for link in soup.find_all("a", href=re.compile(r"/jobs/\d+/.+/job")):
+            title = (link.find(["h2", "h3"]) or link).get_text(" ", strip=True)
+            row = link.find_parent(class_="row") or link.parent
+            place, posted = row.select_one(".header.left"), row.select_one("[title*='/20']")
+            date = re.match(r"(\d+)/(\d+)/(\d{4})", posted["title"]) if posted else None
+            job_url = urljoin(f"https://{host}", link["href"]).split("?")[0]
+            found[job_url] = make_job(
+                title, company, job_url, "iCIMS",
+                location=place.get_text(" ", strip=True) if place else None,
+                posted_date=f"{date[3]}-{int(date[1]):02}-{int(date[2]):02}" if date else None,
+            )
+        if not found.keys() - jobs.keys():
+            break
+        jobs.update(found)
+    return list(jobs.values())
+
+
 BOARD_LINK = re.compile(
     r"https?://(?:"
     r"(?:boards|job-boards)(?:\.eu)?\.greenhouse\.io/(?:embed/job_board(?:/js)?\?for=[\w-]+|(?!embed)[\w-]+)"
     r"|jobs(?:\.eu)?\.lever\.co/[\w.-]+"
     r"|jobs\.ashbyhq\.com/[\w.-]+"
     r"|[\w-]+\.wd\d+\.myworkdayjobs\.com/(?:[a-z]{2}-[A-Z]{2}/)?[\w-]+"
+    r"|(?:careers|jobs)-[\w-]+\.icims\.com/jobs"
     r")"
 )
 # A posting's last path part has a digit or 3+ words; "/careers/early-careers" is navigation.
@@ -351,6 +440,7 @@ PLATFORMS = {
     "lever": scrape_lever,
     "ashby": scrape_ashby,
     "workday": scrape_workday,
+    "icims": scrape_icims,
     "generic": scrape_generic,
 }
 
@@ -362,10 +452,70 @@ def detect_platform(url: str) -> str:
         ("lever.co", "lever"),
         ("ashbyhq.com", "ashby"),
         ("myworkdayjobs.com", "workday"),
+        ("icims.com", "icims"),
     ):
         if host == domain or host.endswith("." + domain):
             return platform
     return "generic"
+
+
+# --- Clearance and ranking -------------------------------------------------
+
+CLEARANCE = re.compile(
+    r"\bTS\s?/\s?SCI\b|\btop[- ]secret\b|\bpolygraph\b"
+    r"|\b(?:security|secret|government|federal|DoD|DOE|active) clearances?\b",
+    re.I,
+)
+# Wording around a mention that means the clearance is optional.
+OPTIONAL_NEARBY = re.compile(
+    r"preferred|a plus|nice to have|desired|desirable|bonus|not required|no (?:security )?clearance", re.I
+)
+SECTION = re.compile(
+    r"(?P<optional>nice if you have|nice to have|(?:preferred|desired|recommended|bonus) "
+    r"(?:qualifications|skills|experience)|what makes you stand out)"
+    r"|(?P<required>you have:|clearance:|(?:required|minimum|basic) (?:qualifications|skills)|requirements:?)",
+    re.I,
+)
+
+
+def requires_clearance(job: dict) -> bool:
+    """True if the title or description asks for a clearance, not just prefers one."""
+    if CLEARANCE.search(job["title"]):
+        return True
+    text = job["description"]
+    for mention in CLEARANCE.finditer(text):
+        if OPTIONAL_NEARBY.search(text[max(0, mention.start() - 40):mention.end() + 40]):
+            continue
+        section = None
+        for section in SECTION.finditer(text, 0, mention.start()):
+            pass  # keep the last heading before the mention
+        if not section or not section["optional"]:
+            return True
+    return False
+
+
+class Profile:
+    """Scores jobs from 0 to 100 against the weighted terms in profile.txt."""
+
+    def __init__(self, lines: list[str]):
+        self.terms: dict[str, list] = {"title": [], "skill": []}
+        for line in lines:
+            try:
+                kind, weight, term = line.split(None, 2)
+                self.terms[kind.lower()].append((int(weight), term, Keywords._compile(term)))
+            except (ValueError, KeyError):
+                raise ValueError(f"profile.txt: expected 'title|skill WEIGHT TERM', got: {line}") from None
+
+    def score(self, job: dict) -> tuple[int, list[str]]:
+        """Up to 50 points for the title and 50 for skills in the description."""
+        titles = [(w, term) for w, term, pattern in self.terms["title"] if pattern.search(job["title"])]
+        text = f"{job['title']} {job['description']}"
+        skills = [(w, term) for w, term, pattern in self.terms["skill"] if pattern.search(text)]
+        best = max((w for w, _ in titles if w > 0), default=0)
+        penalty = sum(w for w, _ in titles if w < 0)
+        total = min(50, best) + penalty + min(50, sum(w for w, _ in skills))
+        reasons = [term for _, term in sorted(skills, key=lambda skill: -skill[0])][:6]
+        return max(0, min(100, total)), reasons
 
 
 # --- Running and saving ----------------------------------------------------
@@ -377,30 +527,37 @@ def location_allowed(location: str, locations: Keywords) -> bool:
     return bool(vague) or locations.matches(location)
 
 
-def scrape_site(site: tuple[str | None, str], keywords: Keywords, locations: Keywords) -> tuple[dict, list[dict]]:
+def scrape_site(site: tuple[str | None, str], keywords: Keywords, locations: Keywords,
+                cache: dict[str, dict]) -> tuple[dict, list[dict]]:
     """Scrape one website. Returns its status and its matching jobs."""
     company, url = site
     source = {"company": company or url, "url": url, "status": "ok", "found": 0, "matched": 0}
     try:
         with make_session() as session:
             jobs = PLATFORMS[detect_platform(url)](session, url, company, keywords)
+            matched = [job for job in jobs if keywords.matches(job["title"])]
+            for job in matched:
+                job["description"] = plain_text(job["description"])
+            failed = add_details(session, matched, cache)
     except Exception as error:  # one broken website must not stop the others
         source.update(status="error", error=f"{type(error).__name__}: {error}")
         return source, []
-    matched = [
-        job for job in jobs
-        if keywords.matches(job["title"]) and location_allowed(job["location"], locations)
-    ]
-    for job in matched:
-        job["description"] = plain_text(job["description"])
+    if failed:
+        print(f"  note    {source['company']}: could not read {failed} job descriptions")
+    matched = [job for job in matched if location_allowed(job["location"], locations)]
+    if keywords.no_clearance:
+        cleared = [job for job in matched if not requires_clearance(job)]
+        source["needs_clearance"] = len(matched) - len(cleared)
+        matched = cleared
     source.update(found=len(jobs), matched=len(matched), status="ok" if jobs else "empty")
     return source, matched
 
 
-def scrape_all(sites, keywords: Keywords, locations: Keywords) -> tuple[list[dict], list[dict]]:
+def scrape_all(sites, keywords: Keywords, locations: Keywords,
+               cache: dict[str, dict]) -> tuple[list[dict], list[dict]]:
     sources, jobs = [], {}
     with ThreadPoolExecutor(max_workers=6) as pool:
-        for source, matched in pool.map(lambda site: scrape_site(site, keywords, locations), sites):
+        for source, matched in pool.map(lambda site: scrape_site(site, keywords, locations, cache), sites):
             sources.append(source)
             print(describe_source(source), flush=True)
             for job in matched:
@@ -413,7 +570,9 @@ def describe_source(source: dict) -> str:
         return f"  FAILED  {source['company']}: {source['error']}"
     if source["status"] == "empty":
         return f"  EMPTY   {source['company']}: no jobs found, check {source['url']}"
-    return f"  ok      {source['company']}: {source['matched']} matching of {source['found']} read"
+    dropped = source.get("needs_clearance")
+    note = f" ({dropped} dropped: clearance)" if dropped else ""
+    return f"  ok      {source['company']}: {source['matched']} matching of {source['found']} read{note}"
 
 
 def write_json(path: Path, data) -> None:
@@ -438,7 +597,7 @@ def save(jobs, sources, keywords: Keywords, output_dir: Path) -> tuple[Path, lis
     now = datetime.now()
     stamp = now.isoformat(timespec="seconds")
     new = mark_first_seen(jobs, output_dir / "seen.json", stamp)
-    jobs.sort(key=lambda job: (job["first_seen"], job["posted_date"] or ""), reverse=True)
+    jobs.sort(key=lambda j: (j.get("score", 0), j["first_seen"], j["posted_date"] or ""), reverse=True)
 
     path = output_dir / f"jobs_{now:%Y%m%d_%H%M%S}.json"
     write_json(path, {
@@ -455,6 +614,16 @@ def save(jobs, sources, keywords: Keywords, output_dir: Path) -> tuple[Path, lis
 
 
 def print_jobs(jobs: list[dict]) -> None:
+    """Best fit first when there are scores, otherwise grouped by company."""
+    if any("score" in job for job in jobs):
+        for job in jobs:
+            details = [job["company"], job["location"], job["salary"], job["posted_date"]]
+            print(f"\n{job['score']:>3}  {job['title']}")
+            print(f"     {' | '.join(detail for detail in details if detail)}")
+            if job["matched_skills"]:
+                print(f"     Matches: {', '.join(job['matched_skills'])}")
+            print(f"     {job['url']}")
+        return
     by_company: dict[str, list[dict]] = {}
     for job in jobs:
         by_company.setdefault(job["company"], []).append(job)
@@ -471,6 +640,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Find matching jobs on company job boards.")
     parser.add_argument("--new", action="store_true", help="print only jobs not seen before")
     parser.add_argument("--check", action="store_true", help="test every website, save nothing")
+    parser.add_argument("--top", type=int, metavar="N", help="print only the first N jobs")
     parser.add_argument("--output", type=Path, default=OUTPUT_DIR, help="results folder")
     args = parser.parse_args(argv)
 
@@ -478,20 +648,30 @@ def main(argv: list[str] | None = None) -> int:
         sites = load_sites(URLS_FILE)
         keywords = Keywords(read_lines(KEYWORDS_FILE))
         locations = Keywords(read_lines(LOCATIONS_FILE) if LOCATIONS_FILE.exists() else [])
+        profile = Profile(read_lines(PROFILE_FILE)) if PROFILE_FILE.exists() else None
     except FileNotFoundError as error:
         print(f"Missing configuration file: {error.filename}", file=sys.stderr)
+        return 1
+    except ValueError as error:
+        print(error, file=sys.stderr)
         return 1
     if not sites:
         print(f"No websites listed in {URLS_FILE}", file=sys.stderr)
         return 1
 
     print(f"Checking {len(sites)} websites")
-    sources, jobs = scrape_all(sites, keywords, locations)
+    cache_file = args.output / "details.json"
+    cache = json.loads(cache_file.read_text(encoding="utf-8")) if cache_file.exists() else {}
+    sources, jobs = scrape_all(sites, keywords, locations, cache)
+    if profile:
+        for job in jobs:
+            job["score"], job["matched_skills"] = profile.score(job)
     problems = [source for source in sources if source["status"] != "ok"]
 
     if not args.check:
         path, new = save(jobs, sources, keywords, args.output)
-        print_jobs(new if args.new else jobs)
+        write_json(cache_file, cache)
+        print_jobs((new if args.new else jobs)[:args.top])
         print(f"\n{len(jobs)} matching jobs, {len(new)} new. Saved to {path}")
     if problems:
         print(f"{len(problems)} of {len(sites)} websites need attention (listed above)")
