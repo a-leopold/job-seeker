@@ -1,29 +1,56 @@
-# Original List
-https://jobs.ashbyhq.com/strava
-https://jobs.lever.co/alltrails
-https://www.outsideinc.com/openings/
-https://www.avenza.com/about/careers/
-https://jobs.bendingspoons.com/
+# Websites to check, one per line:  URL   or   Company Name | URL
+# Greenhouse, Lever, Ashby and Workday links work best. Other careers pages are
+# searched for a link to one of those, then for job links.
+# Run ./run_scraper.sh --check to test this list.
 
-# Core Outdoor Tech
-https://careers.garmin.com/jobs
-https://www.outsideinc.com/openings/
+# Outdoor tech
+Strava | https://jobs.ashbyhq.com/strava
+AllTrails | https://jobs.lever.co/alltrails
+onX | https://boards.greenhouse.io/onxmaps
+Outside | https://boards.greenhouse.io/outside
+Bending Spoons | https://jobs.bendingspoons.com/
 
-# Outdoor Gear & Apparel
-https://careers.patagonia.com/us/en/search-results
-https://jobs.lever.co/arcteryx.com
+# Fitness tech and wearables
+Oura | https://boards.greenhouse.io/oura
+WHOOP | https://jobs.ashbyhq.com/whoop
+Peloton | https://boards.greenhouse.io/peloton
+Zwift | https://boards.greenhouse.io/zwift
 
-# Climate & Environmental Tech
-https://www.wri.org/careers/jobs
-https://careers.tnc.org/us/en/search-results
-#https://www.planet.com/careers/
+# Outdoor gear and apparel
+Patagonia | https://patagonia.wd503.myworkdayjobs.com/PWCareers
+Arc'teryx | https://jobs.lever.co/arcteryx.com
+
+# Climate and environment
+World Resources Institute | https://www.wri.org/careers/jobs
+The Nature Conservancy | https://nature.wd108.myworkdayjobs.com/ExternalCareers
+
+# Mapping and location intelligence
+Esri | https://boards.greenhouse.io/esri
+Mapbox | https://jobs.ashbyhq.com/mapbox
+Nearmap | https://boards.greenhouse.io/nearmap
+
+# Surveying and geospatial services
+Woolpert | https://boards.greenhouse.io/woolpert
+Fugro | https://fugro.wd3.myworkdayjobs.com/Careers
+
+# Satellite and earth imagery
+Planet | https://boards.greenhouse.io/planetlabs
+Vantor (formerly Maxar) | https://maxar.wd1.myworkdayjobs.com/Vantor
+BlackSky | https://boards.greenhouse.io/blacksky
+Capella Space | https://boards.greenhouse.io/capellaspace
+ICEYE | https://jobs.ashbyhq.com/iceye
+Overstory | https://jobs.ashbyhq.com/overstory
+
+# Geospatial, defense and infrastructure
+Booz Allen Hamilton | https://bah.wd1.myworkdayjobs.com/BAH_Jobs
+Trimble | https://trimble.wd1.myworkdayjobs.com/TrimbleCareers
+
+# Turned off
+# Garmin builds its list in the browser, so there is nothing here to read
+#Garmin | https://careers.garmin.com/jobs
+# Avenza's careers page now redirects to Blue Marble Geographics
+#Avenza | https://www.avenza.com/about/careers/
+# NV5 uses iCIMS, which is not supported yet
+#NV5 | https://careers-nv5.icims.com/jobs/search
 #https://www.climate.com/careers
-
-# Mapping & Location Intelligence
-https://www.esri.com/en-us/about/careers/job-search
-https://www.mapbox.com/careers
-
-# Geospatial, Defense & Infrastructure Powerhouses
-https://careers.boozallen.com/jobs/search
 #https://sphere.com/careers
-https://trimblecareers.trimble.com/careers

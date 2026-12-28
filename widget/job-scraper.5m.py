@@ -1,136 +1,109 @@
 #!/usr/bin/env python3
-# <xbar.title>Job Scraper Widget</xbar.title>
-# <xbar.version>v1.0</xbar.version>
-# <xbar.author>Job Seeker</xbar.author>
-# <xbar.author.github>your-github</xbar.author.github>
-# <xbar.desc>Displays latest scraped jobs in your menubar</xbar.desc>
+# <xbar.title>Job Seeker</xbar.title>
+# <xbar.version>v2.0</xbar.version>
+# <xbar.desc>Shows the latest matching jobs in the menu bar</xbar.desc>
 # <xbar.dependencies>python3</xbar.dependencies>
+"""SwiftBar plugin. Standard library only, so any python3 can run it."""
 
 import json
-import os
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
-# Path to your output directory
-# Update this to match your actual path
-OUTPUT_DIR = Path.home() / "Documents" / "GitHub" / "job-seeker" / "output"
+ROOT = Path(__file__).resolve().parent.parent
+OUTPUT_DIR = ROOT / "output"
+NEW_FOR = timedelta(days=2)
+MAX_PER_MENU = 25
+GRAY = "color=#808080"
 
-def get_latest_jobs_file():
-    """Find the most recent jobs JSON file"""
-    try:
-        json_files = list(OUTPUT_DIR.glob("jobs_*.json"))
-        if not json_files:
-            return None
-        return max(json_files, key=lambda p: p.stat().st_mtime)
-    except Exception as e:
-        print(f"⚠️ Error finding files: {e}")
-        return None
 
-def format_time_ago(timestamp_str):
-    """Format timestamp as relative time"""
-    try:
-        scraped_time = datetime.fromisoformat(timestamp_str)
-        now = datetime.now()
-        diff = now - scraped_time
+def clean(text, limit=70):
+    """SwiftBar treats '|' and line breaks as syntax, so keep them out of text."""
+    text = " ".join(str(text).replace("|", "/").split())
+    return text if len(text) <= limit else text[: limit - 3] + "..."
 
-        if diff.days > 0:
-            return f"{diff.days}d ago"
-        elif diff.seconds > 3600:
-            hours = diff.seconds // 3600
-            return f"{hours}h ago"
-        elif diff.seconds > 60:
-            minutes = diff.seconds // 60
-            return f"{minutes}m ago"
-        else:
-            return "just now"
-    except:
-        return "unknown"
+
+def time_ago(moment):
+    minutes = int((datetime.now() - moment).total_seconds() // 60)
+    if minutes < 1:
+        return "just now"
+    if minutes < 60:
+        return f"{minutes}m ago"
+    if minutes < 24 * 60:
+        return f"{minutes // 60}h ago"
+    return f"{minutes // (24 * 60)}d ago"
+
+
+def is_new(job):
+    first_seen = job.get("first_seen")
+    return bool(first_seen) and datetime.now() - datetime.fromisoformat(first_seen) < NEW_FOR
+
+
+def print_job(job):
+    print(f"-- {clean(job.get('title', 'Unknown title'))} | href={job.get('url', '')}")
+    details = [job.get("location"), job.get("salary"), job.get("posted_date")]
+    print(f"-- {clean(', '.join(str(d) for d in details if d), 90)} | size=11 {GRAY}")
+
+
+def print_menu(heading, jobs):
+    print(f"{clean(heading)} ({len(jobs)})")
+    for job in jobs[:MAX_PER_MENU]:
+        print_job(job)
+    if len(jobs) > MAX_PER_MENU:
+        print(f"-- {len(jobs) - MAX_PER_MENU} more in the results folder | {GRAY}")
+
+
+def print_results(data):
+    jobs = data.get("jobs", [])
+    new = [job for job in jobs if is_new(job)]
+    title = f"{len(new)} new" if new else str(len(jobs))
+    print(f"{title} | sfimage=briefcase")
+    print("---")
+    print(f"{len(jobs)} matching jobs, updated {time_ago(datetime.fromisoformat(data['scraped_at']))}")
+
+    problems = [s for s in data.get("sources", []) if s.get("status") != "ok"]
+    if problems:
+        print(f"Websites needing attention: {len(problems)}")
+        for source in problems:
+            print(f"-- {clean(source['company'])}: {source['status']} | href={source['url']}")
+    print("---")
+
+    if new:
+        print_menu("New", [{**job, "title": f"{job.get('company')}: {job.get('title')}"} for job in new])
+        print("---")
+
+    by_company = {}
+    for job in jobs:
+        by_company.setdefault(job.get("company", "Unknown"), []).append(job)
+    for company, group in sorted(by_company.items()):
+        print_menu(company, group)
+
+
+def print_actions():
+    print("---")
+    print(f'Run Scraper Now | bash="{ROOT}/run_scraper.sh" terminal=true refresh=true')
+    print("Refresh | refresh=true")
+    print(f'Edit Keywords | bash=/usr/bin/open param1=-e param2="{ROOT}/keywords.txt" terminal=false')
+    print(f'Edit Locations | bash=/usr/bin/open param1=-e param2="{ROOT}/locations.txt" terminal=false')
+    print(f'Edit Websites | bash=/usr/bin/open param1=-e param2="{ROOT}/scraped_websites.txt" terminal=false')
+    print(f'Open Results Folder | bash=/usr/bin/open param1="{OUTPUT_DIR}" terminal=false')
+
 
 def main():
-    latest_file = get_latest_jobs_file()
-
-    if not latest_file:
-        print("💼 No Jobs")
+    files = sorted(OUTPUT_DIR.glob("jobs_*.json"), key=lambda path: path.stat().st_mtime)
+    if not files:
+        print("No jobs yet | sfimage=briefcase")
         print("---")
-        print("No job data found")
-        print("Run the scraper first | bash=/Users/arinleopold/Documents/GitHub/job-seeker/run_scraper.sh terminal=true")
-        return
+        print("Run the scraper to get started")
+    else:
+        try:
+            data = json.loads(files[-1].read_text(encoding="utf-8"))
+            print_results(data)
+        except (OSError, ValueError, KeyError) as error:
+            print("Error | sfimage=briefcase")
+            print("---")
+            print(f"Could not read {files[-1].name}: {clean(error)}")
+    print_actions()
 
-    try:
-        with open(latest_file, 'r') as f:
-            data = json.load(f)
-
-        jobs = data.get('jobs', [])
-        total_jobs = data.get('total_jobs', 0)
-        scraped_at = data.get('scraped_at', '')
-        time_ago = format_time_ago(scraped_at)
-
-        # Menubar display
-        if total_jobs == 0:
-            print("💼 0 Jobs")
-        elif total_jobs == 1:
-            print("💼 1 Job")
-        else:
-            print(f"💼 {total_jobs} Jobs")
-
-        print("---")
-
-        # Dropdown menu
-        print(f"Last updated: {time_ago}")
-        print(f"Scraped at: {scraped_at[:16]}")
-        print("---")
-
-        if total_jobs == 0:
-            print("No matching jobs found")
-            print("Check your keywords.txt file")
-        else:
-            # Group jobs by company
-            jobs_by_company = {}
-            for job in jobs:
-                company = job.get('company', 'Unknown')
-                if company not in jobs_by_company:
-                    jobs_by_company[company] = []
-                jobs_by_company[company].append(job)
-
-            # Display jobs grouped by company
-            for company, company_jobs in jobs_by_company.items():
-                print(f"🏢 {company} ({len(company_jobs)})")
-
-                for job in company_jobs:
-                    title = job.get('title', 'Unknown Title')
-                    location = job.get('location', 'Unknown')
-                    url = job.get('url', '')
-                    posted = job.get('posted_date', '')
-
-                    # Clean up title (remove extra whitespace)
-                    title = ' '.join(title.split())
-
-                    # Truncate long titles
-                    if len(title) > 50:
-                        title = title[:47] + "..."
-
-                    # Job entry with clickable link
-                    print(f"-- 📋 {title} | href={url}")
-                    print(f"-- 📍 {location} | color=#666666")
-                    if posted:
-                        print(f"-- 📅 Posted: {posted} | color=#666666")
-                    print("-----")
-
-        print("---")
-        print("🔄 Refresh Now | refresh=true")
-        print("📁 Open Output Folder | bash=/usr/bin/open param1=/Users/arinleopold/Documents/GitHub/job-seeker/output terminal=false")
-        print("⚙️ Edit Keywords | bash=/usr/bin/open param1=-e param2=/Users/arinleopold/Documents/GitHub/job-seeker/keywords.txt terminal=false")
-        print("🌐 Edit Websites | bash=/usr/bin/open param1=-e param2=/Users/arinleopold/Documents/GitHub/job-seeker/scraped_websites.txt terminal=false")
-        print("▶️ Run Scraper Now | bash=/Users/arinleopold/Documents/GitHub/job-seeker/run_scraper.sh terminal=true refresh=true")
-
-    except json.JSONDecodeError as e:
-        print("💼 Error")
-        print("---")
-        print(f"Failed to parse JSON: {e}")
-    except Exception as e:
-        print("💼 Error")
-        print("---")
-        print(f"Error: {e}")
 
 if __name__ == "__main__":
     main()

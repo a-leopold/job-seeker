@@ -1,45 +1,20 @@
 #!/bin/bash
 set -e
 
-echo "Job Scraper Docker Container Starting..."
-echo "=========================================="
-
-# Default cron schedule (9 AM daily)
 CRON_SCHEDULE=${CRON_SCHEDULE:-"0 9 * * *"}
-RUN_ON_START=${RUN_ON_START:-"yes"}
+RUN_ON_START=${RUN_ON_START:-yes}
+TZ=${TZ:-UTC}
 
-echo "Cron schedule: $CRON_SCHEDULE"
-echo "Run on start: $RUN_ON_START"
+# cron reads the system time zone, not the TZ variable
+ln -sf "/usr/share/zoneinfo/$TZ" /etc/localtime
 
-# Create cron job
-echo "$CRON_SCHEDULE cd /app && /usr/local/bin/python /app/run_daily_scraper.py >> /var/log/cron.log 2>&1" > /etc/cron.d/job-scraper
+# Send output to the container's own log so "docker compose logs" shows it
+echo "$CRON_SCHEDULE cd /app && /usr/local/bin/python job_scraper.py --new > /proc/1/fd/1 2>&1" | crontab -
+echo "Scheduled: $CRON_SCHEDULE ($TZ)"
 
-# Give execution rights on the cron job
-chmod 0644 /etc/cron.d/job-scraper
-
-# Apply cron job
-crontab /etc/cron.d/job-scraper
-
-# Create log file
-touch /var/log/cron.log
-
-echo "Cron job installed successfully"
-echo "=========================================="
-
-# Run immediately if requested
 if [ "$RUN_ON_START" = "yes" ]; then
-    echo "Running initial scrape..."
-    cd /app
-    python run_daily_scraper.py
-    echo "Initial scrape completed"
-    echo "=========================================="
+    # A failed scrape must not stop the container, or Docker restarts it forever
+    python job_scraper.py --new || echo "Initial scrape failed; the schedule is still active"
 fi
 
-# Start cron in foreground
-echo "Starting cron daemon..."
-echo "Container is ready. Scraper will run according to schedule: $CRON_SCHEDULE"
-echo "Logs will be available in /var/log/cron.log"
-echo "=========================================="
-
-# Start cron and tail logs
-cron && tail -f /var/log/cron.log
+exec cron -f
