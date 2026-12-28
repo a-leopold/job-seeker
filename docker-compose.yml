@@ -1,19 +1,18 @@
-version: '3.8'
-
 services:
   job-scraper:
     build: .
     container_name: job-scraper
     volumes:
-      # Mount output directory to host so widget can access results
       - ./output:/app/output
-      # Mount config files so you can update without rebuilding
+      # Mounted so edits take effect on the next run without a rebuild
       - ./keywords.txt:/app/keywords.txt:ro
+      - ./locations.txt:/app/locations.txt:ro
       - ./scraped_websites.txt:/app/scraped_websites.txt:ro
     environment:
-      # Schedule: cron format (default: daily at 9 AM)
-      # Format: minute hour day month weekday
+      # minute hour day month weekday
       - CRON_SCHEDULE=0 9 * * *
-      # Run immediately on container start (yes/no)
+      # Time zone for the schedule, e.g. America/Denver
+      - TZ=${TZ:-UTC}
+      # Also scrape when the container starts (yes/no)
       - RUN_ON_START=yes
     restart: unless-stopped

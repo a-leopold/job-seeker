@@ -1,0 +1,12 @@
+# Optional location filter, one per line. With no active lines, every location is kept.
+# Same rules as keywords.txt: whole words, term* for prefixes, -term to exclude.
+# Jobs that do not state a location are always kept.
+#   !usa   keeps only jobs in the United States, plus "Remote" with no country given
+
+!usa
+
+# Remove the # from any line below to narrow it further.
+
+#Remote
+#Denver
+#CO

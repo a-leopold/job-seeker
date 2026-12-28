@@ -1,236 +1,125 @@
-# Job Seeker - Multi-Platform Job Board Scraper
+# Job Seeker
 
-A Python-based job scraper that automatically searches multiple job boards for positions matching your keywords. Supports Greenhouse, Lever, AshbyHQ, and generic job board platforms.
+Checks the job boards of companies you care about, keeps the postings that match
+your keywords, and tells you which ones are new. Results are saved as JSON and can
+be shown in the Mac menu bar.
 
-## Features
+## Quick start
 
-- **Multi-platform support**: Scrapes from Greenhouse, Lever, AshbyHQ, and generic job boards
-- **Keyword filtering**: Filter jobs by keywords in the title (ANY match)
-- **Detailed extraction**: Extracts title, company, location, salary (when available), description, and URL
-- **JSON output**: Results saved in structured JSON format
-- **Scheduled runs**: Can be configured to run daily automatically
-- **Smart scraping**: Uses APIs when available, falls back to HTML scraping
-- **🐳 Docker support**: Run in a container with automated scheduling
-- **💻 Mac menubar widget**: Display results in your menubar with SwiftBar
-
-## Quick Start: Docker + Mac Widget (Recommended)
-
-The easiest way to use this tool is with Docker and the Mac menubar widget:
-
-1. **Start the Docker scraper:**
-   ```bash
-   docker-compose up -d
-   ```
-
-2. **Install SwiftBar for the menubar widget:**
-   ```bash
-   brew install swiftbar
-   ```
-
-3. **Set up the widget:**
-   ```bash
-   chmod +x widget/job-scraper.5m.py
-   ```
-   Then point SwiftBar to the `widget/` folder.
-
-4. **See jobs in your menubar!** 💼
-
-👉 **Full guide:** See [DOCKER_AND_WIDGET_SETUP.md](DOCKER_AND_WIDGET_SETUP.md) for complete Docker and widget setup instructions.
-
-## Installation (Manual Setup)
-
-1. Clone the repository:
-   ```bash
-   cd /path/to/job-seeker
-   ```
-
-2. Create a virtual environment (recommended):
-   ```bash
-   python -m venv .venv
-   source .venv/bin/activate  # On Windows: .venv\Scripts\activate
-   ```
-
-3. Install dependencies:
-   ```bash
-   pip install -r requirements.txt
-   ```
-
-## Configuration
-
-### 1. Add Job Board URLs
-
-Edit `scraped_websites.txt` and add one URL per line:
-
-```
-https://boards.greenhouse.io/company1
-https://jobs.lever.co/company2
-https://jobs.ashbyhq.com/company3
-```
-
-**Finding Job Board URLs:**
-- Go to a company's careers page
-- Look for their jobs listing page
-- Supported platforms include:
-  - Greenhouse: `*.greenhouse.io`
-  - Lever: `jobs.lever.co/*`
-  - AshbyHQ: `jobs.ashbyhq.com/*`
-  - Other generic job boards
-
-### 2. Add Keywords
-
-Edit `keywords.txt` and add one keyword per line:
-
-```
-Data Analyst
-Business Analyst
-Product Manager
-Software Engineer
-Marketing Manager
-```
-
-**How keyword matching works:**
-- Matches if ANY keyword appears in the job title
-- Case-insensitive matching
-- Example: "Data" matches "Data Analyst", "Senior Data Engineer", etc.
-
-## Usage
-
-### Run Once
-
-To run the scraper immediately:
+You need Python 3.9 or newer.
 
 ```bash
-python job_scraper.py
+git clone https://github.com/a-leopold/job-seeker.git
+cd job-seeker
+./run_scraper.sh
 ```
 
-This will:
-1. Read URLs from `src/scraped_websites.txt`
-2. Scrape each job board
-3. Filter results by keywords from `keywords.txt`
-4. Save results to `jobs_YYYYMMDD_HHMMSS.json`
+The first run sets up its own Python environment. After that:
 
-### Daily Scheduled Run
+| Command | What it does |
+| --- | --- |
+| `./run_scraper.sh` | Scrape, save, and print every match |
+| `./run_scraper.sh --new` | Print only jobs you have not seen before |
+| `./run_scraper.sh --top 20` | Print only the first 20 |
+| `./run_scraper.sh --check` | Test every website without saving anything |
 
-To run the scraper daily automatically:
+On Windows, create a virtual environment, run `pip install -r requirements.txt`,
+then use `python job_scraper.py` with the same options.
 
-```bash
-python run_daily_scraper.py
+## Choose what to look for
+
+These files take one entry per line. Lines starting with `#` are ignored.
+
+**`scraped_websites.txt`** lists where to look, as `URL` or `Company Name | URL`:
+
+```
+Strava | https://jobs.ashbyhq.com/strava
 ```
 
-For automated scheduling (cron, Task Scheduler), see [SCHEDULING.md](SCHEDULING.md) for detailed setup instructions.
+**`keywords.txt`** lists job title keywords. A job is kept if any of them is in its title:
 
-## Output Format
+- `GIS` matches the whole word, so not "Logistics"
+- `Analy*` matches Analyst and Analytics
+- `-Intern` drops any title containing Intern
+- `!clearance` drops jobs whose posting requires a security clearance. Jobs that only
+  prefer one are kept, and so are Public Trust and citizenship requirements
 
-Results are saved as JSON files with the following structure:
+**`locations.txt`** is optional and uses the same rules on the job's location. Jobs
+with no stated location, or only "3 Locations", are always kept. The line `!usa` keeps only
+jobs in the United States, plus those that say "Remote" without naming a country.
+
+**`profile.txt`** is optional and ranks jobs from 0 to 100 by how well they fit you. Copy
+`profile.example.txt` to `profile.txt` and list your target titles and skills with weights.
+Git ignores the file, so it stays on your computer.
+
+## Supported job boards
+
+| Board | URL to use |
+| --- | --- |
+| Greenhouse | `https://boards.greenhouse.io/company` |
+| Lever | `https://jobs.lever.co/company` |
+| Ashby | `https://jobs.ashbyhq.com/company` |
+| Workday | `https://company.wd1.myworkdayjobs.com/SiteName` |
+| iCIMS | `https://careers-company.icims.com/jobs/search` |
+| Other careers pages | Any URL; results vary |
+
+To find the right URL, open a job on the company's careers page and look at where the
+Apply button goes. For other pages, the scraper looks for a link to one of these boards,
+then for links that look like job postings. It cannot read pages that build their list
+in the browser.
+
+Workday boards can be very large, so only the 100 most relevant results per keyword are
+read. The run says so when that limit is reached.
+
+When a list has no descriptions, the scraper opens each matching job once and remembers
+it in `output/details.json`, so the first run is slower than later ones.
+
+## Results
+
+Each run writes `output/jobs_<date>_<time>.json`, and the latest 30 are kept:
 
 ```json
 {
-  "scraped_at": "2026-02-28T09:00:00",
-  "total_jobs": 15,
-  "keywords_used": ["Data Analyst", "Product Manager"],
+  "scraped_at": "2026-12-27T09:00:00",
+  "total_jobs": 1,
+  "new_jobs": 1,
+  "keywords_used": ["Analyst"],
+  "sources": [
+    {"company": "Strava", "url": "https://jobs.ashbyhq.com/strava", "status": "ok", "found": 30, "matched": 1}
+  ],
   "jobs": [
     {
-      "title": "Senior Data Analyst",
-      "company": "TechCorp",
-      "location": "San Francisco, CA",
-      "salary": "$120k - $150k",
-      "description": "We are looking for...",
-      "url": "https://boards.greenhouse.io/techcorp/jobs/123456",
-      "posted_date": "2026-02-25T10:00:00",
-      "platform": "Greenhouse"
+      "title": "Senior Product Analyst",
+      "company": "Strava",
+      "location": "Strava SF",
+      "salary": "$176K - $187K",
+      "description": "...",
+      "url": "https://jobs.ashbyhq.com/...",
+      "posted_date": "2026-12-15",
+      "platform": "Ashby",
+      "first_seen": "2026-12-27T09:00:00",
+      "score": 70,
+      "matched_skills": ["Python", "SQL"]
     }
   ]
 }
 ```
 
-## Project Structure
-
-```
-job-seeker/
-├── job_scraper.py                # Main scraper with all platform logic
-├── run_daily_scraper.py          # Daily runner script for scheduling
-├── keywords.txt                  # Your job title keywords
-├── scraped_websites.txt          # URLs to scrape
-├── requirements.txt              # Python dependencies
-├── Dockerfile                    # Docker image definition
-├── docker-compose.yml            # Docker orchestration
-├── docker-entrypoint.sh          # Container startup script
-├── output/                       # JSON results directory
-│   └── jobs_*.json              # Generated job data
-├── widget/
-│   └── job-scraper.5m.py        # Mac menubar widget (SwiftBar)
-├── README.md                    # This file
-├── SCHEDULING.md                # Scheduling setup guide (cron/Task Scheduler)
-└── DOCKER_AND_WIDGET_SETUP.md   # Docker + widget setup guide
-```
-
-## Supported Platforms
-
-### Greenhouse
-- API-based scraping when available
-- Extracts: title, company, location, description, URL
-- Example: `https://boards.greenhouse.io/company`
-
-### Lever
-- API-based scraping when available
-- Extracts: title, company, location, salary (if provided), description, URL
-- Example: `https://jobs.lever.co/company`
-
-### AshbyHQ
-- API-based scraping when available
-- Extracts: title, company, location, compensation, description, URL
-- Example: `https://jobs.ashbyhq.com/company`
-
-### Generic
-- HTML scraping for unknown platforms
-- Extracts: title, company, URL
-- Works with most career pages
+`output/seen.json` remembers which jobs you have seen. Delete it to start over.
 
 ## Troubleshooting
 
-### No jobs found?
-1. Check that URLs in `src/scraped_websites.txt` are valid
-2. Verify keywords in `keywords.txt` are correct
-3. Try running without keywords (empty file) to see all jobs
-4. Check if the job board requires authentication
+- **FAILED or EMPTY next to a website:** the company probably moved its job board.
+  Find the new URL as described above.
+- **Too many results:** add `-term` lines to `keywords.txt`, or use `locations.txt`.
+- **Too few results:** remove keywords. With none, every job is kept.
 
-### Scraping errors?
-1. Some sites may have rate limiting - the scraper includes delays
-2. Some sites may block automated access - use responsibly
-3. Check error messages in the console output
+## More
 
-### Want to scrape a specific company?
-1. Go to their careers page
-2. Find the jobs listing URL
-3. Add it to `src/scraped_websites.txt`
-4. Run the scraper
+- [Menu bar widget](WIDGET_EXAMPLE.md)
+- [Run it every day](SCHEDULING.md)
+- [Run it in Docker](DOCKER_AND_WIDGET_SETUP.md)
 
-## Best Practices
+To run the tests: `pip install pytest`, then `python -m pytest`.
 
-1. **Be respectful**: The scraper includes delays between requests. Don't increase frequency.
-2. **Keep URLs updated**: Remove old/invalid URLs from your list
-3. **Refine keywords**: Start broad, then narrow down based on results
-4. **Check regularly**: Run daily to catch new postings early
-5. **Review manually**: Always review the actual job posting before applying
-
-## Future Enhancements
-
-Potential features to add:
-- Email notifications with daily summaries
-- Duplicate detection across platforms
-- Track which jobs you've already seen
-- Export to CSV/Excel format
-- Web UI for managing URLs and keywords
-- Integration with job application tracking
-
-## License
-
-This is a personal project for job searching. Use responsibly and in accordance with each website's terms of service.
-
-## Contributing
-
-This is a personal tool, but feel free to fork and customize for your needs!
-
-## Questions?
-
-Check the [SCHEDULING.md](SCHEDULING.md) file for detailed scheduling setup, or review the code comments in `job_scraper.py` for implementation details.
+This is a personal project. Follow each website's terms of service.

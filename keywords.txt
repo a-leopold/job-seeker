@@ -1,5 +1,9 @@
-# Job title keywords - one per line
-# The scraper will match jobs if ANY of these keywords appear in the title
+# Job title keywords, one per line. A job is kept if ANY of them is in its title.
+# Matches whole words, ignoring case: "GIS" matches "GIS Analyst", not "Logistics".
+#   term*   also matches longer words:  Analy*  matches Analyst and Analytics
+#   -term   drops any title containing it:  -Intern
+#   !clearance   drops jobs that require a security clearance. Jobs that only
+#                prefer one are kept.
 
 Data Analyst
 Business Analyst
@@ -11,3 +15,8 @@ GIS
 Spatial
 Analyst
 Business Intelligence
+
+-Intern
+-Internship
+-Co-op
+!clearance

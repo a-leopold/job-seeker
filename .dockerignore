@@ -1,0 +1,8 @@
+*
+!job_scraper.py
+!run_daily_scraper.py
+!requirements.txt
+!keywords.txt
+!locations.txt
+!scraped_websites.txt
+!docker-entrypoint.sh
