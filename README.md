@@ -45,7 +45,8 @@ Strava | https://jobs.ashbyhq.com/strava
   prefer one are kept, and so are Public Trust and citizenship requirements
 
 **`locations.txt`** is optional and uses the same rules on the job's location. Jobs
-with no stated location, or only "3 Locations", are always kept.
+with no stated location, or only "3 Locations", are always kept. The line `!usa` keeps only
+jobs in the United States, plus those that say "Remote" without naming a country.
 
 **`profile.txt`** is optional and ranks jobs from 0 to 100 by how well they fit you. Copy
 `profile.example.txt` to `profile.txt` and list your target titles and skills with weights.

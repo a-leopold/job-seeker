@@ -66,11 +66,14 @@ def load_sites(path: Path) -> list[tuple[str | None, str]]:
 class Keywords:
     """Whole-word matching. '-term' excludes, 'term*' matches a prefix.
 
-    The line '!clearance' drops jobs that require a security clearance.
+    The line '!clearance' drops jobs that require a security clearance, and
+    '!usa' (in locations.txt) drops jobs outside the United States.
     """
 
     def __init__(self, lines: list[str]):
-        self.no_clearance = "!clearance" in (line.lower() for line in lines)
+        switches = {line.lower() for line in lines if line.startswith("!")}
+        self.no_clearance = "!clearance" in switches
+        self.usa_only = "!usa" in switches
         lines = [line for line in lines if not line.startswith("!")]
         self.include = [line for line in lines if not line.startswith("-")]
         self.exclude = [line[1:].strip() for line in lines if line.startswith("-")]
@@ -132,11 +135,12 @@ def plain_text(markup: str | None) -> str:
 
 
 def make_job(title, company, url, platform, location=None, salary=None,
-             description="", posted_date=None) -> dict:
+             description="", posted_date=None, countries=()) -> dict:
     return {
         "title": " ".join((title or "Unknown title").split()),
         "company": company,
         "location": location or "Not specified",
+        "countries": [country for country in countries if country],
         "salary": salary or None,
         "description": description or "",
         "url": url,
@@ -203,11 +207,18 @@ def scrape_lever(session, url, company, keywords) -> list[dict]:
             url=job.get("hostedUrl") or url,
             platform="Lever",
             location=(job.get("categories") or {}).get("location"),
+            countries=[job.get("country")],
             salary=lever_salary(job.get("salaryRange")),
             description=job.get("description"),
             posted_date=posted,
         ))
     return jobs
+
+
+def ashby_countries(job: dict) -> list[str | None]:
+    places = [job, *(job.get("secondaryLocations") or [])]
+    addresses = [(place.get("address") or {}).get("postalAddress") or {} for place in places]
+    return [address.get("addressCountry") for address in addresses]
 
 
 def scrape_ashby(session, url, company, keywords) -> list[dict]:
@@ -220,6 +231,7 @@ def scrape_ashby(session, url, company, keywords) -> list[dict]:
             url=job.get("jobUrl") or url,
             platform="Ashby",
             location=job.get("location"),
+            countries=ashby_countries(job),
             salary=(job.get("compensation") or {}).get("compensationTierSummary"),
             description=job.get("descriptionHtml"),
             posted_date=job.get("publishedAt"),
@@ -521,9 +533,36 @@ class Profile:
 # --- Running and saving ----------------------------------------------------
 
 
-def location_allowed(location: str, locations: Keywords) -> bool:
-    """Keep jobs whose location is unknown or only says '3 Locations'."""
-    vague = location == "Not specified" or re.fullmatch(r"\d+ Locations", location)
+VAGUE_LOCATION = re.compile(r"not specified|(?:\d+|multiple) locations|remote|hybrid|anywhere", re.I)
+US_NAMES = {"us", "usa", "united states", "united states of america"}
+US_STATES = (
+    "Alabama|Alaska|Arizona|Arkansas|California|Colorado|Connecticut|Delaware|Florida|Georgia|"
+    "Hawaii|Idaho|Illinois|Indiana|Iowa|Kansas|Kentucky|Louisiana|Maine|Maryland|Massachusetts|"
+    "Michigan|Minnesota|Mississippi|Missouri|Montana|Nebraska|Nevada|New Hampshire|New Jersey|"
+    "New Mexico|New York|North Carolina|North Dakota|Ohio|Oklahoma|Oregon|Pennsylvania|Rhode Island|"
+    "South Carolina|South Dakota|Tennessee|Texas|Utah|Vermont|Virginia|Washington|West Virginia|"
+    "Wisconsin|Wyoming"
+)
+US_STATE_CODES = (
+    "AL|AK|AZ|AR|CA|CO|CT|DC|DE|FL|GA|HI|ID|IL|IN|IA|KS|KY|LA|ME|MD|MA|MI|MN|MS|MO|MT|NE|NV|NH|NJ|"
+    "NM|NY|NC|ND|OH|OK|OR|PA|RI|SC|SD|TN|TX|UT|VT|VA|WA|WV|WI|WY"
+)
+US_TEXT = re.compile(rf"\b(?:United States|USA?|U\.S\.|{US_STATES})(?!\w)|, ?(?:{US_STATE_CODES})\b")
+
+
+def in_usa(job: dict) -> bool:
+    """Trust the country the board gives, else read the location text."""
+    if job["countries"]:
+        return any(country.lower() in US_NAMES for country in job["countries"])
+    return bool(VAGUE_LOCATION.fullmatch(job["location"]) or US_TEXT.search(job["location"]))
+
+
+def location_allowed(job: dict, locations: Keywords) -> bool:
+    """Apply locations.txt. Jobs that do not state a location are kept."""
+    if locations.usa_only and not in_usa(job):
+        return False
+    location = job["location"]
+    vague = VAGUE_LOCATION.fullmatch(location) and location.lower() not in ("remote", "hybrid")
     return bool(vague) or locations.matches(location)
 
 
@@ -535,7 +574,10 @@ def scrape_site(site: tuple[str | None, str], keywords: Keywords, locations: Key
     try:
         with make_session() as session:
             jobs = PLATFORMS[detect_platform(url)](session, url, company, keywords)
-            matched = [job for job in jobs if keywords.matches(job["title"])]
+            matched = [
+                job for job in jobs
+                if keywords.matches(job["title"]) and not (locations.usa_only and not in_usa(job))
+            ]
             for job in matched:
                 job["description"] = plain_text(job["description"])
             failed = add_details(session, matched, cache)
@@ -544,7 +586,7 @@ def scrape_site(site: tuple[str | None, str], keywords: Keywords, locations: Key
         return source, []
     if failed:
         print(f"  note    {source['company']}: could not read {failed} job descriptions")
-    matched = [job for job in matched if location_allowed(job["location"], locations)]
+    matched = [job for job in matched if location_allowed(job, locations)]
     if keywords.no_clearance:
         cleared = [job for job in matched if not requires_clearance(job)]
         source["needs_clearance"] = len(matched) - len(cleared)

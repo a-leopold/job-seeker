@@ -60,10 +60,30 @@ def test_search_terms_drop_redundant_phrases():
 
 def test_location_filter_keeps_vague_locations():
     remote = js.Keywords(["Remote"])
-    assert js.location_allowed("Remote - US", remote)
-    assert js.location_allowed("3 Locations", remote)
-    assert js.location_allowed("Not specified", remote)
-    assert not js.location_allowed("Chennai", remote)
+    for location, expected in [("Remote - US", True), ("3 Locations", True), ("Not specified", True), ("Chennai", False)]:
+        job = js.make_job("Analyst", "Acme", "u", "Lever", location)
+        assert js.location_allowed(job, remote) is expected
+
+
+@pytest.mark.parametrize("location, countries, expected", [
+    ("Redlands, CA", [], True),
+    ("Denver, CO - Louisville", [], True),
+    ("US - Remote, OR; US - Remote, CO", [], True),
+    ("Katy Fwy, Houston US", [], True),
+    ("Hybrid - San Diego, California", [], True),
+    ("Remote", [], True),
+    ("Strava SF", ["United States"], True),
+    ("Estonia", ["Estonia", "United States"], True),
+    ("REMOTE", ["FR"], False),
+    ("North Vancouver, BC (Corporate)", ["CA"], False),
+    ("Rotterdam, NL", [], False),
+    ("Mexico - Mexicali", [], False),
+    ("Remote (GCC) - Gulf Cooperation Council", [], False),
+    ("Perth, Australia", [], False),
+])
+def test_usa_only(location, countries, expected):
+    job = js.make_job("Analyst", "Acme", "u", "Lever", location, countries=countries)
+    assert js.location_allowed(job, js.Keywords(["!usa"])) is expected
 
 
 def test_load_sites_names_comments_and_duplicates(tmp_path):
